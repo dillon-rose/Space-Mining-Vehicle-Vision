@@ -1,0 +1,17 @@
+# partitions.csv - HOW THE CAMERA BOARD'S STORAGE (FLASH MEMORY) IS DIVIDED UP
+# Like partitioning a hard drive: each row reserves one region of the flash
+# chip for a purpose (this layout uses the first 4 MB). The Arduino IDE uses this file automatically when
+# it sits in the sketch folder. Lines starting with "#" are comments.
+# Offsets and sizes are written in hexadecimal (0x10000 = 65,536 bytes).
+#   nvs      - small settings storage (e.g. saved Wi-Fi data)
+#   otadata  - bookkeeping for over-the-air updates
+#   app0     - the program itself: 0x3c0000 = 3.75 MB (the camera web server
+#              is large, so it needs at least 3 MB - more than the default)
+#   fr       - space reserved by the example for face-recognition data (unused here)
+#   coredump - where a crash report is saved if the program crashes
+# Name,   Type,  SubType, Offset,   Size,    Flags
+nvs,      data,  nvs,     0x9000,   0x5000,
+otadata,  data,  ota,     0xe000,   0x2000,
+app0,     app,   ota_0,   0x10000,  0x3c0000,
+fr,       data,        ,  0x3d0000, 0x20000,
+coredump, data,  coredump,0x3f0000, 0x10000,

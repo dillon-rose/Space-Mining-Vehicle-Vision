@@ -1,0 +1,56 @@
+# requirements.txt - THE LIST OF PYTHON ADD-ON LIBRARIES THIS PROJECT NEEDS
+# Install them all at once (inside the activated virtual environment) with:
+#   pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cu130
+# The extra web address is needed because the "+cu130" (NVIDIA graphics-card)
+# versions of torch/torchvision are only available from PyTorch's own server.
+# "name==version" pins an exact version so everyone gets the same setup.
+#
+# The ones this project uses directly (the rest are installed because these
+# need them):
+#   ultralytics   - the YOLO AI model library (detecting the excavator, training)
+#   torch, torchvision - PyTorch, the AI engine underneath ultralytics
+#   opencv-python - reading, drawing on and displaying images ("cv2")
+#   numpy         - fast number arrays (images are arrays of numbers)
+#   pyserial      - talking to the dump truck over the Bluetooth COM port ("serial")
+#   keyboard      - reading held-down keys in Dump_Truck/send_bluetooth.py --drive
+#
+# This file is identical in the top folder and in py_server/.
+# To update it after installing something new: pip freeze > requirements.txt
+# (then re-add pyserial/keyboard and these comments if they went missing).
+keyboard
+certifi==2026.2.25
+charset-normalizer==3.4.7
+contourpy==1.3.3
+cycler==0.12.1
+filelock==3.25.2
+fonttools==4.62.1
+fsspec==2026.2.0
+idna==3.11
+Jinja2==3.1.6
+kiwisolver==1.5.0
+MarkupSafe==3.0.3
+matplotlib==3.10.8
+mpmath==1.3.0
+networkx==3.6.1
+numpy==2.4.3
+opencv-python==4.13.0.92
+packaging==26.1
+pillow==12.1.1
+polars==1.40.0
+polars-runtime-32==1.40.0
+psutil==7.2.2
+pyparsing==3.3.2
+pyserial==3.5
+python-dateutil==2.9.0.post0
+PyYAML==6.0.3
+requests==2.33.1
+scipy==1.17.1
+setuptools==70.2.0
+six==1.17.0
+sympy==1.14.0
+torch==2.11.0+cu130
+torchvision==0.26.0+cu130
+typing_extensions==4.15.0
+ultralytics==8.4.38
+ultralytics-thop==2.0.18
+urllib3==2.6.3

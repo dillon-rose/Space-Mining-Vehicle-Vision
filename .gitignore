@@ -1,0 +1,21 @@
+# .gitignore - FILES AND FOLDERS THAT GIT SHOULD NOT SAVE OR UPLOAD
+# (git is the version-control tool that tracks this project's history.)
+# Each line is a pattern; matching files are left out, usually because they
+# are huge, machine-specific, or can be re-created.
+
+# Python virtual environments (each computer builds its own; hundreds of MB).
+**/.venv
+
+# The image dataset (thousands of photos, several GB). See the README section
+# "The dataset" for what it contains and how to recreate or download it.
+datasets
+
+# AI model files in py_server (e.g. the yolo26n.pt / yolo26x.pt starting
+# models, which the ultralytics library downloads automatically when needed).
+py_server/*.pt
+
+# Training output. NOTE: this also excludes the trained weights
+# (runs/detect/.../weights/best.pt) that main.py needs - copy them over
+# separately or re-train. The graphs already in runs/detect/Custom_Model were
+# saved to git before this rule was added, so they are still included.
+runs/detect/

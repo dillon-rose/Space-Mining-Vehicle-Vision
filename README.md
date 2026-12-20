@@ -13,7 +13,7 @@ This README is the project's full documentation. It assumes **no** knowledge of 
 ## Table of contents
 
 1. [The big picture (start here)](#1-the-big-picture-start-here)
-2. [The hardware: the physical parts](#2-the-hardware-the-physical-parts)
+2. [The hardware at a glance](#2-the-hardware-at-a-glance)
 3. [The software: what every file does](#3-the-software-what-every-file-does)
 4. [How everything works together (technical)](#4-how-everything-works-together-technical)
 5. [The AI model](#5-the-ai-model)
@@ -62,7 +62,7 @@ flowchart LR
         CAM["Camera<br/>XIAO ESP32S3 Sense"]
         ESP["Truck brain<br/>ESP32 board"]
         MOT["Motors<br/>(left side, right side)"]
-        TOF["Laser distance sensor<br/>VL53L1X"]
+        TOF["Laser distance sensor"]
     end
 
     subgraph LAPTOP["COMPUTER 2: LAPTOP (near the truck)<br/>the middleman"]
@@ -98,109 +98,23 @@ If you only read one more thing, read [Section 4.2](#42-one-trip-round-the-loop-
 
 ---
 
-## 2. The hardware: the physical parts
+## 2. The hardware at a glance
 
-### 2.1 The dump truck
+This project is mostly about the **software**, so this section only covers what you need to follow the rest of the document. (The exact wiring (pin numbers) is listed and explained near the top of [`Dump_Truck/Dump_Truck.ino`](Dump_Truck/Dump_Truck.ino) if you ever need them.)
 
-The truck's original remote-control electronics were replaced with these parts:
-
-| Part | What it is, in plain words | Role |
+| Part | What it is, in plain words | What the software does with it |
 |---|---|---|
-| **ESP32 development board** (a "classic" ESP32, *not* an S2/S3/C3, because those can't do this kind of Bluetooth) | A small, cheap computer on a circuit board. It runs a single program (called *firmware*) from the moment it gets power. | The truck's brain. It runs [`Dump_Truck/Dump_Truck.ino`](Dump_Truck/Dump_Truck.ino). |
-| **2 × TB6612FNG motor-driver boards** | The ESP32's pins can only give out a tiny trickle of electricity, far too little to turn a motor. A motor driver is an electronic switch: the ESP32 sends it small control signals, and it passes the battery's power to the motors. Each board can control two motors. | Driver 1 runs the left-side and right-side drive motors. Driver 2 runs the dump-bed motor. |
-| **Drive motors (left side and right side)** | The truck's existing motors | The truck steers like a tank. To turn, the two sides spin in opposite directions. |
-| **Dump-bed motor** | Tips the truck's bed | **Broke during the project.** The code for it is still there but switched off. |
-| **VL53L1X time-of-flight sensor** | A tiny laser rangefinder. It fires a pulse of invisible infrared light and times how long the reflection takes to come back. Range is about 4 m. | Measures the distance to whatever is in front of the truck. |
-| **Battery** | The truck's power source | Powers the motors (through the drivers) and the electronics |
+| **Truck brain:** an ESP32 board | A small, cheap computer on a circuit board. It runs one program (called *firmware*) from the moment it gets power. | Runs [`Dump_Truck.ino`](Dump_Truck/Dump_Truck.ino): listens for Bluetooth commands and drives the motors |
+| **Motor drivers** | Electronic switches that let the tiny ESP32 control the battery-powered motors | The firmware tells them which way and how fast each side should spin |
+| **Drive motors** (left side, right side) | The truck's own motors. It steers like a tank: to turn, the two sides spin in opposite directions. | Turning left or right on command |
+| **Dump-bed motor** | Tips the truck's bed | **Broke during the project.** Its code is still there but switched off. |
+| **Laser distance sensor** (VL53L1X) | Fires a pulse of invisible light and times the reflection to measure distance (up to about 4 m) | Reports how far away the thing in front of the truck is, when asked |
+| **Camera** (Seeed Studio XIAO ESP32S3 Sense) | A thumb-sized Wi-Fi computer with a camera, mounted low on the front of the truck and powered by its own USB battery | Runs [`CameraWebServer/`](CameraWebServer/): a tiny website on the Wi-Fi where visiting `http://<camera address>/capture` returns a fresh photo |
+| **Excavator** | A toy excavator with nothing added to it | The target. The AI recognises two parts of it: its **arm** (boom, stick and bucket) and its **main body** (cab and tracks). |
+| **AI server** | A desktop PC with an NVIDIA graphics card (GPU), which does AI maths far faster than a normal processor | Runs `main.py` (and `train.py` for training) |
+| **Laptop** | A Windows laptop with Bluetooth, kept near the truck | Runs `receive.py`, the middleman between the AI server and the truck |
 
-#### Wiring (taken from the pin numbers in the code)
-
-A **GPIO pin** is one of the numbered metal connection points on the ESP32 board. Each line below means "a wire runs from this pin on the motor driver or sensor to this GPIO number on the ESP32".
-
-**Motor driver 1 (drive motors)**
-
-| Motor-driver pin | ESP32 GPIO | Meaning |
-|---|---|---|
-| AIN1 | 27 | Direction wire 1 for motor A (`motor1`, the **right** side) |
-| AIN2 | 12 | Direction wire 2 for motor A |
-| PWMA | 13 | Speed wire for motor A |
-| BIN1 | 15 | Direction wire 1 for motor B (`motor2`, the **left** side) |
-| BIN2 | 32 | Direction wire 2 for motor B |
-| PWMB | 14 | Speed wire for motor B |
-| STBY | 33 | "Standby" (on/off) wire for this driver. It must be on for the driver to work. |
-
-**Motor driver 2 (dump-bed motor, called "C" in the code)**
-
-| Motor-driver pin | ESP32 GPIO |
-|---|---|
-| IN1 | 19 |
-| IN2 | 18 |
-| PWM | 5 |
-| STBY | 21 |
-
-**Distance sensor**
-
-| Sensor pin | ESP32 GPIO | Meaning |
-|---|---|---|
-| SDA | 23 | Data wire of the *I2C* connection, a two-wire "language" that chips use to talk to each other |
-| SCL | 22 | Clock wire of the I2C connection |
-| VIN / GND | 3.3 V / GND | Power and ground |
-
-**Power wiring** isn't recorded in the code. For a TB6612FNG, the standard hookup is:
-- **VM** goes to the motor battery.
-- **VCC** goes to the ESP32's 3.3 V.
-- All the **GND** (ground) pins are connected together.
-- Each motor's two wires go to **AO1/AO2** (or **BO1/BO2**).
-
-#### How the ESP32 controls a motor
-
-Each motor uses three control wires:
-- The two **direction** wires (IN1, IN2):
-  - IN1 on and IN2 off: the motor spins one way.
-  - IN1 off and IN2 on: the motor spins the other way.
-  - Both on: brake.
-- The **speed** wire (PWM, *pulse-width modulation*). It switches the power on and off thousands of times a second. The bigger the share of "on" time, the faster the motor. In the code, speed is a number from 0 (stopped) to 255 (full speed).
-  - Driving forward and back uses speed **50**, about 20% power.
-  - Turning uses **45** on each side, about 18% power.
-
-#### Top view of the truck
-
-```
-                FRONT
-        +---------------------+
-        |  [CAMERA]  [LASER]  |   camera = XIAO ESP32S3 Sense (Wi-Fi)
-        |                     |   laser  = VL53L1X distance sensor
-  LEFT  |   ESP32 + 2 motor   |  RIGHT
- tracks |   drivers +battery  |  tracks
-(motor2)|                     | (motor1)
-        |     [ dump bed ]    |   dump bed = motor3 (broken)
-        +---------------------+
-                REAR
-   Turn left  = left side backward, right side forward
-   Turn right = left side forward,  right side backward
-```
-
-(The layout is a sketch. The exact positions of the parts on the real truck weren't recorded.)
-
-### 2.2 The camera
-
-- **Board:** Seeed Studio **XIAO ESP32S3 Sense**. This is a tiny ESP32-S3 board with a plug-in camera (OV2640 type) and extra memory (*PSRAM*), which it needs to hold large pictures.
-- **Firmware:** [`CameraWebServer/`](CameraWebServer/). This is Espressif's standard example program (Espressif makes the ESP32 chips), set up for this board.
-- **How it works:** at power-on it joins a Wi-Fi network and becomes a tiny **web server**: a mini website that other devices on the same network can visit. Visiting `http://<camera address>/capture` returns one fresh photo. That is how all the Python programs get their pictures.
-- **Power:** it has its own USB-C power input, separate from the truck's ESP32. For example, a small USB power bank works.
-- **Mounting:** it was mounted low on the truck, looking forward. All the training photos have a floor-level view.
-
-### 2.3 The excavator
-
-A toy excavator. Nothing was added to it. The AI was trained to recognise two parts of it:
-- its **arm**: the boom, stick and bucket;
-- its **main body**: the cab and tracks.
-
-### 2.4 The computer(s)
-
-- **Running the AI** (`main.py`) works best on a PC with an **NVIDIA graphics card (GPU)**. A GPU can do the huge number of calculations an AI model needs much faster than a normal processor. Training a new model really requires one.
-- **Driving the truck** (`receive.py`) needs a computer with **Bluetooth** that can be paired with the truck. During the project a Windows laptop was used.
-- In the project these were **two different computers**: a GPU desktop as the "AI server" and a laptop as the middleman next to the truck. They can also be the **same computer**. Both setups are explained in [Section 4.5](#45-one-computer-or-two).
+The AI server and laptop can also be the **same computer** if it has both a GPU and Bluetooth. See [Section 4.5](#45-one-computer-or-two).
 
 ---
 
@@ -332,7 +246,7 @@ There are four communication channels:
 | **A** | Camera → laptop (and, through the laptop, the AI server) | **Wi-Fi / HTTP.** A program "visits" `http://<camera>/capture`, like loading a web page, and receives a JPEG. The AI server can't reach the camera itself, so its requests are relayed by the laptop through an SSH *tunnel*. | Camera answers requests |
 | **B** | `main.py` (AI server) → `receive.py` (laptop) | **SSH + a pipe (`\|`) of text lines.** Everything `main.py` prints on the server travels back over the SSH connection and becomes `receive.py`'s input. On a single computer it is just a pipe. | One way |
 | **C** | `receive.py` ↔ truck | **Bluetooth "serial port".** Once the truck is paired, Windows gives it a pretend cable port called a *COM port* (e.g. `COM4`). Text written to it arrives at the truck. | Both ways |
-| **D** | Truck ESP32 → motors and sensor | Wires: PWM and direction signals to the motor drivers, I2C to the sensor | Both ways |
+| **D** | Truck ESP32 → motors and sensor | Ordinary wires inside the truck | Both ways |
 
 ```mermaid
 flowchart LR
@@ -356,12 +270,10 @@ flowchart LR
 
     subgraph TRUCK["DUMP TRUCK ESP32 - Dump_Truck firmware"]
         FW["Command loop<br/>+ 200 ms auto-brake"]
-        MD1["Motor driver 1<br/>left + right motors"]
-        MD2["Motor driver 2<br/>dump bed (disabled)"]
-        S["VL53L1X distance sensor"]
-        FW -- "D" --> MD1
-        FW -. "D" .-> MD2
-        S -- "D: I2C" --> FW
+        MOT["Left + right motors"]
+        S["Laser distance sensor"]
+        FW -- "D" --> MOT
+        S -- "D" --> FW
     end
 
     P8080 == "A: photo request through<br/>SSH reverse tunnel" ==> SSH
@@ -806,7 +718,7 @@ Step-by-step instructions for each workflow are in [Section 8](#8-how-to-run-eve
 
 ### 8.1 What you need
 
-**Hardware:** the truck and camera described in [Section 2](#2-the-hardware-the-physical-parts), two USB cables (for uploading firmware), a Wi-Fi network (a phone hotspot works), and a Windows computer with Bluetooth. An NVIDIA GPU is strongly recommended for the AI.
+**Hardware:** the truck and camera described in [Section 2](#2-the-hardware-at-a-glance), two USB cables (for uploading firmware), a Wi-Fi network (a phone hotspot works), and a Windows computer with Bluetooth. An NVIDIA GPU is strongly recommended for the AI.
 
 **Software (all free):**
 - **Python 3.11 or newer** (python.org). The project was run with 3.11 and 3.13. When installing on Windows, tick **"Add Python to PATH"**.
@@ -1047,10 +959,8 @@ These are honest notes about the project as it was handed over. Nothing below st
 | **Epoch** | One full pass of training over every training photo |
 | **ESP32** | A cheap, small computer chip with Wi-Fi and Bluetooth, used on both the truck and the camera |
 | **Firmware** | A program stored on and run by a small device, starting automatically at power-on |
-| **GPIO pin** | A numbered connection point on a chip board that can send or read electrical signals |
-| **H-bridge / motor driver** | A chip that lets a small control signal switch a motor's power on, off or in reverse |
+| **Motor driver** | A chip that lets a small control signal switch a motor's power on, off or in reverse |
 | **HTTP / web server** | The language of the web. A web server answers requests for addresses such as `/capture`. |
-| **I2C** | A two-wire (data + clock) way for chips to talk to each other |
 | **IP address** | A device's number on a network, e.g. `10.0.0.193` |
 | **JPEG** | A common compressed photo format |
 | **JSON** | A standard text format for structured data, e.g. `{"confidence": 0.9}` |
@@ -1059,7 +969,6 @@ These are honest notes about the project as it was handed over. Nothing below st
 | **Normalized coordinates** | Positions given as a fraction (0–1) of the picture's width or height |
 | **Pipe (`\|`)** | A command-line symbol that feeds one program's output into another program |
 | **PSRAM** | An extra memory chip; the camera needs it for large pictures |
-| **PWM** | Pulse-width modulation: flicking power on and off very fast to control motor speed |
 | **Python** | The programming language used for the computer-side programs |
 | **Roboflow** | A website for labelling photos and exporting datasets |
 | **SSH / scp** | **SSH** securely runs commands on another computer; **scp** securely copies files to one |
